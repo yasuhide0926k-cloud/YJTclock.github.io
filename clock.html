@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>カスタム時計 (JST / TAI)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+      background-color: #1a1a2e;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      user-select: none;
+    }
+
+    /* 背景の暗さ調整用オーバーレイ */
+    #overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0, 0, 0, 0.3);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* 時計本体 */
+    #clock-container {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 10;
+      cursor: grab;
+      text-align: center;
+      color: #ffffff;
+      text-shadow: 0 4px 15px rgba(0, 0, 0, 0.6);
+      padding: 10px 20px;
+      white-space: nowrap;
+    }
+
+    #clock-container:active {
+      cursor: grabbing;
+    }
+
+    #time-display {
+      font-size: 80px;
+      font-weight: bold;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.05em;
+      line-height: 1.1;
+    }
+
+    #date-label {
+      font-size: 0.25em;
+      margin-top: 0.3em;
+      opacity: 0.9;
+      font-weight: normal;
+      letter-spacing: 0.08em;
+    }
+
+    /* 設定パネル開閉ボタン */
+    #toggle-panel-btn {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 100;
+      background: rgba(0, 0, 0, 0.6);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      padding: 8px 16px;
+      border-radius: 20px;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      font-size: 14px;
+      transition: background 0.2s;
+    }
+
+    #toggle-panel-btn:hover {
+      background: rgba(0, 0, 0, 0.8);
+    }
+
+    /* 設定パネル */
+    #settings-panel {
+      position: fixed;
+      top: 65px;
+      right: 20px;
+      width: 280px;
+      background: rgba(20, 20, 30, 0.8);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 12px;
+      padding: 20px;
+      color: #fff;
+      z-index: 99;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      transition: opacity 0.2s, transform 0.2s;
+    }
+
+    #settings-panel.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-10px);
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-group label {
+      font-size: 12px;
+      color: #ddd;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* 時刻モード切り替えボタン */
+    .mode-switch {
+      display: flex;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 3px;
+    }
+
+    .mode-switch button {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: #ccc;
+      padding: 8px 0;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: bold;
+      transition: all 0.2s;
+    }
+
+    .mode-switch button.active {
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    /* ファイル入力ボタン */
+    input[type="file"] {
+      font-size: 12px;
+      color: #ccc;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      cursor: pointer;
+    }
+
+    input[type="color"] {
+      width: 100%;
+      height: 36px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      background: transparent;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.2s;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .hint {
+      font-size: 11px;
+      color: #aaa;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="overlay"></div>
+
+  <div id="clock-container">
+    <div id="time-display">00:00:00</div>
+    <div id="date-label">JST (日本標準時)</div>
+  </div>
+
+  <button id="toggle-panel-btn">設定を隠す</button>
+
+  <div id="settings-panel">
+    <div class="control-group">
+      <label>時刻の基準</label>
+      <div class="mode-switch">
+        <button id="btn-jst" class="active">JST (日本)</button>
+        <button id="btn-tai">TAI (原子時)</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label>背景画像</label>
+      <input type="file" id="bg-upload" accept="image/*">
+      <button class="btn-secondary" id="bg-reset">背景をリセット</button>
+    </div>
+
+    <div class="control-group">
+      <label>背景の暗さ <span id="overlay-val">30%</span></label>
+      <input type="range" id="overlay-range" min="0" max="90" value="30">
+    </div>
+
+    <div class="control-group">
+      <label>文字の大きさ <span id="size-val">80px</span></label>
+      <input type="range" id="size-range" min="24" max="250" value="80">
+    </div>
+
+    <div class="control-group">
+      <label>文字の色</label>
+      <input type="color" id="color-picker" value="#ffffff">
+    </div>
+
+    <div class="control-group">
+      <label>位置の調整</label>
+      <button class="btn-secondary" id="pos-reset">中央に戻す</button>
+      <div class="hint">※時計を直接ドラッグして移動できます</div>
+    </div>
+  </div>
+
+  <script>
+    const clockContainer = document.getElementById('clock-container');
+    const timeDisplay = document.getElementById('time-display');
+    const dateLabel = document.getElementById('date-label');
+    const overlay = document.getElementById('overlay');
+
+    const btnJst = document.getElementById('btn-jst');
+    const btnTai = document.getElementById('btn-tai');
+    const bgUpload = document.getElementById('bg-upload');
+    const bgReset = document.getElementById('bg-reset');
+    const overlayRange = document.getElementById('overlay-range');
+    const overlayVal = document.getElementById('overlay-val');
+    const sizeRange = document.getElementById('size-range');
+    const sizeVal = document.getElementById('size-val');
+    const colorPicker = document.getElementById('color-picker');
+    const posReset = document.getElementById('pos-reset');
+    const togglePanelBtn = document.getElementById('toggle-panel-btn');
+    const settingsPanel = document.getElementById('settings-panel');
+
+    let mode = 'JST'; // 'JST' or 'TAI'
+    const TAI_OFFSET_SECONDS = 37; // 2017年以降の TAI - UTC オフセット(秒)
+
+    function pad(n) {
+      return String(n).padStart(2, '0');
+    }
+
+    function updateClock() {
+      const nowMs = Date.now();
+      let displayDate;
+      let labelText;
+
+      if (mode === 'JST') {
+        // UTC + 9時間
+        displayDate = new Date(nowMs + 9 * 3600 * 1000);
+        labelText = 'JST (日本標準時)';
+      } else {
+        // TAI = UTC + 37秒
+        displayDate = new Date(nowMs + TAI_OFFSET_SECONDS * 1000);
+        labelText = 'TAI (国際原子時)';
+      }
+
+      const year = displayDate.getUTCFullYear();
+      const month = pad(displayDate.getUTCMonth() + 1);
+      const day = pad(displayDate.getUTCDate());
+      const hours = pad(displayDate.getUTCHours());
+      const minutes = pad(displayDate.getUTCMinutes());
+      const seconds = pad(displayDate.getUTCSeconds());
+
+      timeDisplay.textContent = `${hours}:${minutes}:${seconds}`;
+      dateLabel.textContent = `${year}/${month}/${day}  ${labelText}`;
+    }
+
+    // 100msごとに更新して秒の切り替わりを滑らかにする
+    setInterval(updateClock, 100);
+    updateClock();
+
+    // モード切り替え
+    btnJst.addEventListener('click', () => {
+      mode = 'JST';
+      btnJst.classList.add('active');
+      btnTai.classList.remove('active');
+      updateClock();
+    });
+
+    btnTai.addEventListener('click', () => {
+      mode = 'TAI';
+      btnTai.classList.add('active');
+      btnJst.classList.remove('active');
+      updateClock();
+    });
+
+    // 背景画像アップロード
+    bgUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        document.body.style.backgroundImage = `url('${event.target.result}')`;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    // 背景リセット
+    bgReset.addEventListener('click', () => {
+      document.body.style.backgroundImage = 'none';
+      bgUpload.value = '';
+    });
+
+    // 背景の暗さ調整
+    overlayRange.addEventListener('input', (e) => {
+      const val = e.target.value;
+      overlayVal.textContent = `${val}%`;
+      overlay.style.backgroundColor = `rgba(0, 0, 0, ${val / 100})`;
+    });
+
+    // 文字の大きさ
+    sizeRange.addEventListener('input', (e) => {
+      const size = e.target.value;
+      sizeVal.textContent = `${size}px`;
+      timeDisplay.style.fontSize = `${size}px`;
+    });
+
+    // 文字の色
+    colorPicker.addEventListener('input', (e) => {
+      clockContainer.style.color = e.target.value;
+    });
+
+    // 位置のリセット
+    posReset.addEventListener('click', () => {
+      clockContainer.style.left = '50%';
+      clockContainer.style.top = '50%';
+      clockContainer.style.transform = 'translate(-50%, -50%)';
+    });
+
+    // 設定パネルの表示/非表示
+    togglePanelBtn.addEventListener('click', () => {
+      settingsPanel.classList.toggle('hidden');
+      const isHidden = settingsPanel.classList.contains('hidden');
+      togglePanelBtn.textContent = isHidden ? '設定を開く' : '設定を隠す';
+    });
+
+    // ドラッグ＆ドロップで位置移動
+    let isDragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    function startDrag(clientX, clientY) {
+      isDragging = true;
+      const rect = clockContainer.getBoundingClientRect();
+      // translate(-50%, -50%) を解除して絶対座標に切り替え
+      clockContainer.style.transform = 'none';
+      clockContainer.style.left = `${rect.left}px`;
+      clockContainer.style.top = `${rect.top}px`;
+      offsetX = clientX - rect.left;
+      offsetY = clientY - rect.top;
+    }
+
+    function moveDrag(clientX, clientY) {
+      if (!isDragging) return;
+      clockContainer.style.left = `${clientX - offsetX}px`;
+      clockContainer.style.top = `${clientY - offsetY}px`;
+    }
+
+    function endDrag() {
+      isDragging = false;
+    }
+
+    // マウス操作
+    clockContainer.addEventListener('mousedown', (e) => startDrag(e.clientX, e.clientY));
+    window.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
+    window.addEventListener('mouseup', endDrag);
+
+    // タッチ操作（スマホ・タブレット対応）
+    clockContainer.addEventListener('touchstart', (e) => {
+      const touch = e.touches[0];
+      startDrag(touch.clientX, touch.clientY);
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (!isDragging) return;
+      const touch = e.touches[0];
+      moveDrag(touch.clientX, touch.clientY);
+    }, { passive: true });
+    window.addEventListener('touchend', endDrag);
+  </script>
+</body>
+</html>
